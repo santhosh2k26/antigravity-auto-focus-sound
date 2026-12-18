@@ -1,0 +1,21 @@
+/.vscode
+/dist/
+*.vsix
+*.vsix.sha256
+/linkedin_banner.png
+/antigravity-extension/bin/
+/packaging/winget/manifests/
+
+# Flutter and platform build outputs
+**/.dart_tool/
+**/build/
+**/.idea/
+**/*.iml
+**/.flutter-plugins
+**/.flutter-plugins-dependencies
+**/android/local.properties
+**/ios/Flutter/Generated.xcconfig
+**/ios/Flutter/flutter_export_environment.sh
+**/windows/flutter/ephemeral/
+**/linux/flutter/ephemeral/
+**/macos/Flutter/ephemeral/

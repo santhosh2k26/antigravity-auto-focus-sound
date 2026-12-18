@@ -1,0 +1,166 @@
+name: Windows Release & Distribution
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Semantic version without v prefix (e.g. 1.0.10)'
+        required: true
+        default: '1.0.10'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release metadata
+        id: meta
+        run: |
+          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            $ver = "${{ github.event.inputs.version }}"
+            $tag = "v$ver"
+          } else {
+            $tag = "${{ github.ref_name }}"
+            $ver = $tag.TrimStart('v')
+          }
+          $pub = if ("${{ vars.APP_PUBLISHER }}") { "${{ vars.APP_PUBLISHER }}" } else { "${{ github.repository_owner }}" }
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "publisher=$pub" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.4'
+          channel: 'stable'
+          architecture: 'x64'
+          cache: true
+
+      - name: Install dependencies
+        working-directory: flutter_application_1
+        run: flutter pub get
+
+      - name: Run Flutter analyzer
+        working-directory: flutter_application_1
+        run: flutter analyze --no-fatal-infos
+
+      - name: Run Flutter tests
+        working-directory: flutter_application_1
+        run: flutter test
+
+      - name: Build Windows x64 Release
+        working-directory: flutter_application_1
+        run: flutter build windows --release --build-name=${{ steps.meta.outputs.version }} --build-number=1 --dart-define=APP_VERSION=${{ steps.meta.outputs.version }} --dart-define=GITHUB_REPO=${{ github.repository }}
+
+      - name: Install Inno Setup 6
+        run: choco install innosetup -y --no-progress
+
+      - name: Package Windows Installer
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & $iscc `
+            "/DAppVersion=${{ steps.meta.outputs.version }}" `
+            "/DPublisher=${{ steps.meta.outputs.publisher }}" `
+            "/DRepoUrl=${{ github.server_url }}/${{ github.repository }}" `
+            "packaging\windows\installer.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package Antigravity VSIX and portable ZIP
+        run: |
+          $releaseDir = "flutter_application_1\build\windows\x64\runner\Release"
+          New-Item -ItemType Directory -Force -Path "antigravity-extension\bin\win32-x64" | Out-Null
+          Copy-Item -Path "$releaseDir\*" -Destination "antigravity-extension\bin\win32-x64" -Recurse -Force
+          New-Item -ItemType Directory -Force -Path "dist" | Out-Null
+          Push-Location "antigravity-extension"
+          try {
+            npx --yes @vscode/vsce package --no-dependencies --out "..\dist\antigravity-auto-focus-sound-${{ steps.meta.outputs.version }}.vsix"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Pop-Location
+          }
+          Compress-Archive -Path "$releaseDir\*" -DestinationPath "dist\AntigravityAutoFocusAndSound-${{ steps.meta.outputs.version }}-win-x64.zip" -Force
+
+      - name: Authenticode Sign Installer (if configured)
+        env:
+          WINDOWS_CERT_BASE64: ${{ secrets.WINDOWS_CERT_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          $installer = "dist\AntigravityAutoFocusAndSound-Setup-${{ steps.meta.outputs.version }}-win-x64.exe"
+          if (-not $env:WINDOWS_CERT_BASE64) {
+            Write-Warning "WINDOWS_CERT_BASE64 secret is not set. Skipping Authenticode signing."
+            exit 0
+          }
+          $pfxPath = Join-Path $env:RUNNER_TEMP "signing_cert.pfx"
+          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_CERT_BASE64))
+          try {
+            $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Select-Object -Last 1
+            if (-not $signtool) { throw "signtool.exe not found" }
+            & $signtool.FullName sign /f $pfxPath /p $env:WINDOWS_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $installer
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $sig = Get-AuthenticodeSignature -FilePath $installer
+            if ($sig.Status -ne "Valid") { throw "Signature verification failed: $($sig.Status)" }
+          } finally {
+            Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Generate SHA256 Checksum
+        run: |
+          $files = @(
+            "dist\AntigravityAutoFocusAndSound-Setup-${{ steps.meta.outputs.version }}-win-x64.exe",
+            "dist\antigravity-auto-focus-sound-${{ steps.meta.outputs.version }}.vsix",
+            "dist\AntigravityAutoFocusAndSound-${{ steps.meta.outputs.version }}-win-x64.zip"
+          )
+          foreach ($file in $files) {
+            $hash = (Get-FileHash -Path $file -Algorithm SHA256).Hash.ToUpper()
+            "$hash  $(Split-Path -Leaf $file)" | Out-File -FilePath "$file.sha256" -Encoding ascii -NoNewline
+            Write-Host "SHA256: $hash  $file"
+          }
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: Antigravity Auto Focus & Sound ${{ steps.meta.outputs.tag }}
+          generate_release_notes: true
+          files: |
+            dist/AntigravityAutoFocusAndSound-Setup-${{ steps.meta.outputs.version }}-win-x64.exe
+            dist/AntigravityAutoFocusAndSound-Setup-${{ steps.meta.outputs.version }}-win-x64.exe.sha256
+            dist/antigravity-auto-focus-sound-${{ steps.meta.outputs.version }}.vsix
+            dist/antigravity-auto-focus-sound-${{ steps.meta.outputs.version }}.vsix.sha256
+            dist/AntigravityAutoFocusAndSound-${{ steps.meta.outputs.version }}-win-x64.zip
+            dist/AntigravityAutoFocusAndSound-${{ steps.meta.outputs.version }}-win-x64.zip.sha256
+
+      - name: Generate WinGet Manifests
+        if: vars.WINGET_PACKAGE_IDENTIFIER != ''
+        run: |
+          $ver = "${{ steps.meta.outputs.version }}"
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $installer = "dist\AntigravityAutoFocusAndSound-Setup-$ver-win-x64.exe"
+          $url = "${{ github.server_url }}/${{ github.repository }}/releases/download/$tag/AntigravityAutoFocusAndSound-Setup-$ver-win-x64.exe"
+          .\scripts\generate_winget_manifests.ps1 `
+            -PackageIdentifier "${{ vars.WINGET_PACKAGE_IDENTIFIER }}" `
+            -Version $ver `
+            -Publisher "${{ steps.meta.outputs.publisher }}" `
+            -InstallerUrl $url `
+            -InstallerPath $installer `
+            -PublisherUrl "${{ github.server_url }}/${{ github.repository_owner }}" `
+            -PackageUrl "${{ github.server_url }}/${{ github.repository }}"
+
+      - name: Upload WinGet Manifest Artifact
+        if: vars.WINGET_PACKAGE_IDENTIFIER != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: winget-manifests-${{ steps.meta.outputs.version }}
+          path: packaging/winget/manifests/

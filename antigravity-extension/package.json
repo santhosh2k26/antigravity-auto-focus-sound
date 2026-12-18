@@ -1,0 +1,74 @@
+{
+  "name": "antigravity-auto-focus-sound",
+  "displayName": "Antigravity Auto Focus & Sound",
+  "description": "Automatically focuses the Antigravity chat input on return/workbench navigation and plays a cute soft typing sound in the Editor and Terminal (never in Chat).",
+  "version": "1.0.10",
+  "publisher": "santhosh",
+  "license": "MIT",
+  "icon": "icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/santhosh2k26/antigravity-auto-focus-sound"
+  },
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "*"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "antigravityAutoFocus.openApp",
+        "title": "Open Antigravity Auto Focus & Sound",
+        "category": "Antigravity Auto Focus & Sound"
+      },
+      {
+        "command": "antigravityAutoFocus.focusChat",
+        "title": "Focus Antigravity Chat",
+        "category": "Antigravity Auto Focus & Sound"
+      },
+      {
+        "command": "antigravityAutoFocus.restartHelper",
+        "title": "Restart Background Helper",
+        "category": "Antigravity Auto Focus & Sound"
+      },
+      {
+        "command": "antigravityAutoFocus.stopHelper",
+        "title": "Stop Background Helper",
+        "category": "Antigravity Auto Focus & Sound"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "antigravityAutoFocus.focusChat",
+        "key": "ctrl+alt+shift+f12",
+        "mac": "cmd+alt+shift+f12"
+      }
+    ],
+    "configuration": {
+      "title": "Antigravity Auto Focus & Sound",
+      "properties": {
+        "antigravityAutoFocus.autoLaunchHelper": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically launch the bundled Antigravity Auto Focus & Sound helper when Antigravity IDE starts."
+        },
+        "antigravityAutoFocus.stopOnDeactivate": {
+          "type": "boolean",
+          "default": false,
+          "description": "Stop the background helper process when the extension is deactivated (disable to keep running across window reloads)."
+        },
+        "antigravityAutoFocus.helperExePath": {
+          "type": "string",
+          "default": "",
+          "description": "Optional custom path to flutter_application_1.exe. Leave empty to use the bundled executable inside the extension."
+        }
+      }
+    }
+  }
+}
