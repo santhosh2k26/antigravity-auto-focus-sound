@@ -75,4 +75,4 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(AppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NonInteractive -Command ""Get-CimInstance Win32_Process -Filter 'Name=''{#AppExeName}''' | Where-Object { $_.ExecutablePath -ieq '{app}\{#AppExeName}' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"""; Flags: runhidden; RunOnceId: "KillRunningApp"
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NonInteractive -Command ""Get-CimInstance Win32_Process -Filter 'Name=''{#AppExeName}''' | Where-Object {{ $_.ExecutablePath -ieq '{app}\{#AppExeName}' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}"""; Flags: runhidden; RunOnceId: "KillRunningApp"
