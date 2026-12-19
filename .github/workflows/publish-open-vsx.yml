@@ -1,0 +1,58 @@
+name: Publish Antigravity Extension to Open VSX
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Published GitHub release version (without v prefix)"
+        required: true
+        default: "1.0.10"
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate release version
+        id: meta
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Version must use x.y.z format (example: 1.0.10)." >&2
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Download and verify the released VSIX
+        shell: bash
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          REPOSITORY: ${{ github.repository }}
+          SERVER_URL: ${{ github.server_url }}
+        run: |
+          name="antigravity-auto-focus-sound-${VERSION}.vsix"
+          base="${SERVER_URL}/${REPOSITORY}/releases/download/v${VERSION}"
+          curl --fail --location "$base/$name" --output "$name"
+          curl --fail --location "$base/$name.sha256" --output "$name.sha256"
+          expected="$(awk '{print tolower($1)}' "$name.sha256")"
+          actual="$(sha256sum "$name" | awk '{print $1}')"
+          if [[ "$actual" != "$expected" ]]; then
+            echo "VSIX checksum verification failed." >&2
+            exit 1
+          fi
+
+      - name: Publish extension
+        shell: bash
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          if [[ -z "$OVSX_PAT" ]]; then
+            echo "Add an Open VSX personal access token as the repository secret OVSX_PAT." >&2
+            exit 1
+          fi
+          npx --yes ovsx publish "antigravity-auto-focus-sound-${VERSION}.vsix"
