@@ -55,4 +55,6 @@ jobs:
             echo "Add an Open VSX personal access token as the repository secret OVSX_PAT." >&2
             exit 1
           fi
+          npx --yes ovsx create-namespace santhosh
           npx --yes ovsx publish "antigravity-auto-focus-sound-${VERSION}.vsix"
+
